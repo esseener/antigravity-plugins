@@ -5,6 +5,13 @@
 <br />
 <br />
 
+![简体中文（当前）](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-%E5%BD%93%E5%89%8D-f4f4f6?style=for-the-badge&labelColor=181a20)
+[![English](https://img.shields.io/badge/English-Switch%20to%20EN-272a34?style=for-the-badge&labelColor=181a20)](./README.en.md)
+
+中文 | [English](./README.en.md)
+
+<br />
+
 [![Version](https://img.shields.io/badge/version-v2.0.0-181a20?style=flat-square&labelColor=272a34)](./CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-181a20?style=flat-square&labelColor=272a34)](./LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-181a20?style=flat-square&labelColor=272a34)](#manual-install)
@@ -287,7 +294,9 @@ antigravity-plugins/
 ├── install-macos-linux.sh              # macOS / Linux 安装脚本
 ├── update-macos-linux.sh               # macOS / Linux 副机一键同步更新入口
 ├── CHANGELOG.md                        # 版本更新日志
-└── LICENSE                             # MIT 开源许可证
+├── LICENSE                             # MIT 开源许可证
+├── README.md                           # 中文主页（默认）
+└── README.en.md                        # English Home Page
 ```
 
 [MIT License](./LICENSE) © 2026 esseener · 查看 [更新日志 (CHANGELOG)](./CHANGELOG.md)
