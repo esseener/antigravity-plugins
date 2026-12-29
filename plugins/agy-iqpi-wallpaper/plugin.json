@@ -1,0 +1,19 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-iqpi-wallpaper",
+  "displayName": "Antigravity 壁纸插件",
+  "version": "1.2.1",
+  "description": "为 Antigravity 2.0 桌面端提供全窗壁纸背景、透明/磨砂底色、逐图压暗、XY 构图定位与定时轮换，保留原生界面布局且不修改 app.asar。",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "iqpi-wallpaper"
+  },
+  "license": "MIT",
+  "keywords": [
+    "wallpaper",
+    "glass",
+    "theme",
+    "ui",
+    "iqpi"
+  ]
+}

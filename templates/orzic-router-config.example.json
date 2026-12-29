@@ -1,0 +1,117 @@
+{
+  "version": 2,
+  "updatedAt": null,
+  "orchestration": {
+    "enabled": true,
+    "strictSupervisor": true,
+    "showBanner": true,
+    "liveHud": true,
+    "autoReviewOnStop": true,
+    "nativeModeCoop": true,
+    "conciseVisualMode": true,
+    "gitCheckpoints": true,
+    "directPhrases": [],
+    "excludedProjects": []
+  },
+  "providers": [
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "baseUrl": "https://api.deepseek.com/v1",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
+      "apiKey": "",
+      "defaultModel": "deepseek-chat",
+      "cachedModels": [
+        "deepseek-chat",
+        "deepseek-reasoner"
+      ]
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "apiKeyEnv": "OPENROUTER_API_KEY",
+      "apiKey": "",
+      "defaultModel": "deepseek/deepseek-chat",
+      "cachedModels": []
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama (Local)",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "apiKeyEnv": "",
+      "apiKey": "",
+      "defaultModel": "qwen2.5-coder:14b",
+      "cachedModels": []
+    }
+  ],
+  "roles": {
+    "scout": {
+      "enabled": true,
+      "backend": "subagent",
+      "providerId": "deepseek",
+      "model": "deepseek-chat",
+      "reasoningEffort": "",
+      "modelFamily": "Gemini Hydrogen",
+      "effort": "Medium",
+      "customModelLabel": ""
+    },
+    "sonic": {
+      "enabled": true,
+      "backend": "subagent",
+      "providerId": "deepseek",
+      "model": "deepseek-chat",
+      "reasoningEffort": "",
+      "modelFamily": "Gemini Hydrogen",
+      "effort": "Low",
+      "customModelLabel": ""
+    },
+    "task": {
+      "enabled": true,
+      "backend": "subagent",
+      "providerId": "deepseek",
+      "model": "deepseek-chat",
+      "reasoningEffort": "",
+      "modelFamily": "Gemini Helium",
+      "effort": "Medium",
+      "customModelLabel": ""
+    },
+    "architect": {
+      "enabled": true,
+      "backend": "subagent",
+      "providerId": "deepseek",
+      "model": "deepseek-chat",
+      "reasoningEffort": "",
+      "modelFamily": "Gemini Neon",
+      "effort": "XHigh",
+      "customModelLabel": ""
+    },
+    "reviewer": {
+      "enabled": true,
+      "backend": "subagent",
+      "providerId": "deepseek",
+      "model": "deepseek-chat",
+      "reasoningEffort": "",
+      "effort": "off",
+      "modelFamily": "Gemini Carbon",
+      "agyEffort": "Medium",
+      "customModelLabel": "",
+      "timeoutMs": 25000,
+      "maxReworkRounds": 2,
+      "minSeverity": "P1"
+    },
+    "security": {
+      "enabled": true,
+      "backend": "subagent",
+      "providerId": "deepseek",
+      "model": "deepseek-chat",
+      "reasoningEffort": "",
+      "effort": "off",
+      "modelFamily": "Gemini Carbon",
+      "agyEffort": "High",
+      "customModelLabel": "",
+      "timeoutMs": 25000,
+      "minSeverity": "high"
+    }
+  }
+}

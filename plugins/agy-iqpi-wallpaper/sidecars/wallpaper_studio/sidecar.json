@@ -1,0 +1,20 @@
+{
+  "command": "node",
+  "args": [
+    "server.mjs"
+  ],
+  "description": "Antigravity 全窗壁纸、透明/磨砂底色、逐图压暗、XY 定位与图库轮换控制面板",
+  "display_name": "壁纸设置",
+  "has_web_ui": true,
+  "restart_policy": "always",
+  "ui_config": {
+    "display_name": "壁纸设置",
+    "views": [
+      {
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "path": "/",
+        "title": "壁纸"
+      }
+    ]
+  }
+}

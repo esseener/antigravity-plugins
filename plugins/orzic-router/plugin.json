@@ -1,0 +1,16 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "orzic-router",
+  "displayName": "Orzic Router",
+  "version": "2.0.0",
+  "description": "主管编排态：当前主模型即主管（如 Gemini Neon），输入即进入编排，自动按可配置模型与思考强度派发侦察/机械/执行/验收/审计/顾问六角色。",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Orzic"
+  },
+  "suggestedPrompts": [
+    "打开 Orzic Router 可视化配置面板",
+    "查看当前 Orzic Router 六角色模型、思考强度与严格门禁状态",
+    "把侦察和机械手换成 Gemini Hydrogen (Low)，验收切到 DeepSeek"
+  ]
+}
