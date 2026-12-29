@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,13 +8,16 @@ import {
   acquireTaskLock,
   buildTrimScriptArgs,
   buildTrimScriptEnv,
+  evaluateCompactNudge,
   isLockReady,
   isValidLoopbackAddr,
   normalizeConfig,
   readJsonSafe,
+  readLatestContextUsage,
   releaseTaskLock,
   round2,
   runPsScript,
+  sleepSync,
   writeJsonAtomic,
 } from './lib/core.mjs';
 
@@ -26,8 +28,10 @@ const TRIM_SCRIPT_PATH = path.join(__dirname, 'antigravity-memory-trim.ps1');
 const MAX_HISTORY_ITEMS = 200;
 const MAX_NUDGE_RECORDS = 50;
 const MAX_ARCHIVE_BATCH = 30;
+const MAX_STDIN_BYTES = 256 * 1024;
 const STOP_TRIM_COOLDOWN_MS = 5 * 60_000;
 const ARCHIVE_INTERVAL_MS = 24 * 3600_000;
+const CONV_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
 
 function resolveDataDir() {
   if (process.env.PLUGIN_DATA && process.env.PLUGIN_DATA.trim()) {
@@ -40,6 +44,7 @@ const DATA_DIR = resolveDataDir();
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const HISTORY_PATH = path.join(DATA_DIR, 'history.json');
 const NUDGE_STATE_PATH = path.join(DATA_DIR, 'nudge-state.json');
+const NUDGE_LOCK_PATH = path.join(DATA_DIR, 'nudge.lock');
 const TRIM_LOCK_PATH = path.join(DATA_DIR, 'trim.lock');
 const STOP_TRIM_LOCK_PATH = path.join(DATA_DIR, 'stop-trim.lock');
 const ARCHIVE_LOCK_PATH = path.join(DATA_DIR, 'archive.lock');
@@ -71,30 +76,72 @@ function appendHistory(entry) {
 function readStdin(timeoutMs = 2000) {
   return new Promise((resolve) => {
     let raw = '';
+    let totalBytes = 0;
     let settled = false;
-    const done = () => {
+    let timer = null;
+
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      process.stdin.off('data', onData);
+      process.stdin.off('end', onEnd);
+      process.stdin.off('error', onError);
+      try {
+        process.stdin.destroy();
+      } catch {
+        // ignore
+      }
+      process.stdin.unref?.();
+    };
+
+    const done = (value) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      resolve(raw);
+      cleanup();
+      resolve(value);
     };
-    const timer = setTimeout(done, timeoutMs);
+
+    const onData = (chunk) => {
+      if (settled) return;
+      totalBytes += Buffer.byteLength(chunk, 'utf8');
+      if (totalBytes > MAX_STDIN_BYTES) {
+        raw = '';
+        done('');
+        return;
+      }
+      raw += chunk;
+    };
+
+    const onEnd = () => done(raw);
+    const onError = () => done('');
+
+    timer = setTimeout(() => done(raw), timeoutMs);
+    timer.unref?.();
     process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (chunk) => { raw += chunk; });
-    process.stdin.on('end', done);
-    process.stdin.on('error', done);
+    process.stdin.on('data', onData);
+    process.stdin.on('end', onEnd);
+    process.stdin.on('error', onError);
   });
 }
 
-function getSafeFileMB(filePath) {
-  try {
-    if (!filePath || typeof filePath !== 'string') return 0;
-    const stat = fs.lstatSync(filePath);
-    if (stat.isSymbolicLink() || !stat.isFile()) return 0;
-    return round2(stat.size / (1024 * 1024));
-  } catch {
-    return 0;
+function getNudgeEntryTs(entry) {
+  const ts = Number(entry?.updatedAt || entry?.remindedAt || 0);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function readNudgeMapSafe() {
+  const parsed = readJsonSafe(NUDGE_STATE_PATH, null);
+  const safeMap = Object.create(null);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    for (const key of Object.keys(parsed)) {
+      if (CONV_ID_RE.test(key) && parsed[key] && typeof parsed[key] === 'object' && !Array.isArray(parsed[key])) {
+        safeMap[key] = parsed[key];
+      }
+    }
   }
+  return safeMap;
 }
 
 async function handlePreInvocation() {
@@ -111,7 +158,7 @@ async function handlePreInvocation() {
     return;
   }
 
-  if (Number(payload?.invocationNum) !== 0) {
+  if (payload?.invocationNum !== 0) {
     process.stdout.write('{}\n');
     return;
   }
@@ -122,39 +169,46 @@ async function handlePreInvocation() {
     return;
   }
 
-  const steps = Math.max(0, Math.round(Number(payload?.initialNumSteps || 0)));
-  const transcriptMB = getSafeFileMB(String(payload?.transcriptPath || '').trim());
+  const usage = readLatestContextUsage(payload?.transcriptPath, payload?.modelName);
+  const rawConvId = typeof payload?.conversationId === 'string' ? payload.conversationId.trim() : '';
+  const convId = CONV_ID_RE.test(rawConvId) ? rawConvId : 'default';
+  const safeMap = readNudgeMapSafe();
+  const prev = Object.hasOwn(safeMap, convId) ? safeMap[convId] : null;
 
-  if (steps < cfg.compactNudgeSteps && transcriptMB < cfg.compactNudgeMB) {
+  const decision = evaluateCompactNudge({ cfg, usage, prevState: prev, now: Date.now() });
+  if (decision.nextState !== null) {
+    let lock = { acquired: false };
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      lock = acquireTaskLock(NUDGE_LOCK_PATH, 3000, 0);
+      if (lock.acquired) break;
+      sleepSync(20);
+    }
+    try {
+      if (lock.acquired) {
+        const latestMap = readNudgeMapSafe();
+        latestMap[convId] = decision.nextState;
+        const prunedEntries = Object.entries(latestMap)
+          .sort((a, b) => getNudgeEntryTs(b[1]) - getNudgeEntryTs(a[1]))
+          .slice(0, MAX_NUDGE_RECORDS);
+        const nextMap = Object.create(null);
+        for (const [k, v] of prunedEntries) {
+          nextMap[k] = v;
+        }
+        writeJsonAtomic(NUDGE_STATE_PATH, nextMap);
+      }
+    } finally {
+      if (lock.acquired) {
+        releaseTaskLock(NUDGE_LOCK_PATH, { markCompleted: false, cooldownMs: 0 });
+      }
+    }
+  }
+
+  if (!decision.shouldNudge || !usage) {
     process.stdout.write('{}\n');
     return;
   }
 
-  const convId = String(payload?.conversationId || 'default').trim() || 'default';
-  const nudgeMap = readJsonSafe(NUDGE_STATE_PATH, {});
-  const safeMap = nudgeMap && typeof nudgeMap === 'object' && !Array.isArray(nudgeMap) ? { ...nudgeMap } : {};
-  const prev = safeMap[convId];
-  const now = Date.now();
-
-  const wasCompactedOrReset = Boolean(prev && steps > 0 && Number(prev.lastSteps || 0) > 0 && steps < Number(prev.lastSteps));
-  if (prev && !wasCompactedOrReset) {
-    const stepDelta = steps - Number(prev.lastSteps || 0);
-    const mbDelta = transcriptMB - Number(prev.lastMB || 0);
-    const ageMs = now - Number(prev.lastAt || 0);
-    if (stepDelta < 40 && mbDelta < 2 && ageMs < 20 * 60_000) {
-      process.stdout.write('{}\n');
-      return;
-    }
-  }
-
-  safeMap[convId] = { lastSteps: steps, lastMB: transcriptMB, lastAt: now };
-  const prunedEntries = Object.entries(safeMap)
-    .sort((a, b) => Number(b[1]?.lastAt || 0) - Number(a[1]?.lastAt || 0))
-    .slice(0, MAX_NUDGE_RECORDS);
-  writeJsonAtomic(NUDGE_STATE_PATH, Object.fromEntries(prunedEntries));
-
-  const sizePart = transcriptMB > 0 ? `（${transcriptMB} MB）` : '';
-  const userMarkdown = `> 🧹 **自动保洁提醒**：当前对话已累积约 ${steps} 步${sizePart}，本阶段完成后顺手输入 \`/compact\` 可进一步释放渲染内存并保持响应丝滑。`;
+  const userMarkdown = `> 🧹 **自动保洁提醒**：当前对话上下文已达约 **${usage.percent}%**（${Math.round(usage.usedTokens / 1000)}k / ${Math.round(usage.maxTokens / 1000)}k tokens），建议顺手输入 \`/compact\` 压缩上下文以保持响应丝滑。`;
 
   process.stdout.write(`${JSON.stringify({
     injectSteps: [

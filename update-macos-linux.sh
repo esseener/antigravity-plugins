@@ -16,5 +16,5 @@ if ! git -C "$SCRIPT_DIR" pull --ff-only; then
 fi
 
 echo ""
-echo "[安装] 正在同步最新插件到本机（已有 config.json 与 API Key 会自动保留）..."
+echo "[安装] 正在同步最新三件套插件到本机（已有 config.json / wallpaper.json 与 API Key 会自动保留）..."
 exec bash "$SCRIPT_DIR/install-macos-linux.sh" "$@"

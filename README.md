@@ -82,7 +82,7 @@
 1. 调用工具打开 Orzic Router 设置面板（或引导我在右侧插件面板打开）。
 2. 我想保留 Antigravity 高阶模型只做主管拍板和核心执行/审查，把 scout（侦察）和 sonic（极速小改）切换到外部服务商（如 DeepSeek、OpenRouter 或本地 Ollama）实现 0 额度消耗。请按正确顺序引导我：先在「外部服务商」页签填入我自己的 Key（不要让我把明文 Key 直接粘贴在聊天记录里）、点击「测试连通并拉取模型」并保存，再把 scout / sonic 切换到该外部服务商并保存。
 3. 如果我有日常纯聊天/问答目录不希望触发主管编排，也帮我添加到「免编排项目（excludedProjects）」中并保存。
-4. 接着调用工具打开「Antigravity 自动保洁」面板（或调用只读状态工具）：帮我根据本机内存大小微调常规内存阈值（thresholdMB，最低 1024 MB），并确认「豁免保护进程名（protectedProcesses）」与「豁免保护路径/命令行关键词（protectedKeywords）」已保护我需要常驻的业务进程（如微信、飞书、钉钉或本地自动化机器人）。
+4. 接着调用工具打开「Antigravity 自动保洁」面板（或调用只读状态工具）：帮我根据本机内存大小微调常规内存阈值（thresholdMB，最低 1024 MB）、确认上下文提醒阈值（compactNudgePercent，默认 80%），并确认「豁免保护进程名（protectedProcesses）」与「豁免保护路径/命令行关键词（protectedKeywords）」已保护我需要常驻的业务进程（如微信、飞书、钉钉或本地自动化机器人）。
 ```
 
 *安全提示：如对供应链安全有更高要求，可让 AI 先检出指定 Release 标签（如 `v2.1.0`）或先查看安装脚本内容再运行。*
@@ -162,7 +162,11 @@ stateDiagram-v2
 | **后台防空烧态** | 离开窗口连续达设定分钟数降档至 `50%`（最低 `512 MB`） | 单轮轻修剪全部白名单冷页，切回即用不丢进程 | Windows |
 | **离开空闲态** | 键鼠无操作达设定分钟数降档至 `30%`（硬保底 `≥ 512 MB`） | **两段式压榨**：首轮修剪后等待 `800ms`，仅对仍 `> 200 MB` 进程精准补扫 | Windows |
 | **任务收尾泄压 (`Stop`)** | 采用 `max(1024, thresholdMB × 85%)` | 普通连续对话静默跳过，重活峰值过后于后台子进程毫秒级泄压；释放 `< 120 MB` 自退避 `≥ 45` 分钟 | Windows |
-| **日常三项全能管家** | 五重保护旧对话自动归档 + 0-Token `/compact` 提醒 + 过期临时垃圾定期清理 | 仅调用 `UpdateConversation` 归档，无任何删除对话接口；严格跳过符号链接/重解析点 | **Windows / macOS / Linux** |
+| **日常三项全能管家** | 五重保护旧对话自动归档 + 80% 上下文单次 `/compact` 提醒 + 过期临时垃圾定期清理 | 仅调用 `UpdateConversation` 归档，无任何删除对话接口；严格跳过符号链接/重解析点 | **Windows / macOS / Linux** |
+
+- **三态智能感知（Windows 专属）**：在 Windows 上自动切换活跃护航 / 后台防空烧 / 空闲两段深压；macOS / Linux 上优雅跳过内存修剪并保留其余 3 项全平台能力。
+- **物理不可杀进程 + 白名单硬隔离**：仅申请 `OpenProcess(0x0500)` 调用 `EmptyWorkingSet` 压缩冷页，物理上无法终止任何进程；全链路硬豁免系统核心进程与自定义受保护业务进程（`WeChat`、`DingTalk`、`Feishu` 等）。
+- **80% 真实上下文单次提醒不刷屏**：仅在每轮首次调用读取当前会话 `transcript.jsonl` 尾部实际上下文占比，达到 `80%`（可在面板 `50%–95%` 调整）时单次注入 `/compact` 提示，后续增长不刷屏且零重复写盘，执行 `/compact` 降回后自动复位。
 
 ---
 
@@ -276,6 +280,7 @@ agy plugin validate --strict plugins/antigravity-housekeeper
     - 内存修剪仅申请 `OpenProcess(0x0500)`（`PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA`）调用 `EmptyWorkingSet`，物理上不具备终止进程权限；硬豁免 Windows 核心系统进程（`csrss`、`lsass`、`smss`、`wininit`、`services`、`dwm`、`explorer`、`svchost`），并在根收集、BFS 扩散、`OpenProcess` 前与 `QueryFullProcessImageNameW` 后全链路拦截用户自定义 `protectedProcesses` 与纯字面量忽略大小写 `protectedKeywords`（**禁用正则以防 ReDoS 与注入**）。
     - 自动归档仅在满足「非当前对话 + `RUN_STATE_IDLE` + 未置顶 + 未星标 + 超龄未活跃」五重保护后调用 `UpdateConversation` 归档，**代码内无任何 `DeleteConversation` 删除对话接口**；后台调用强制回环地址 `1..65535` 校验、`redirect: 'error'` 且非归档场景剥离 CSRF/LS 环境变量。
     - 磁盘保洁严格跳过符号链接与重解析点（`ReparsePoint`），并校验子路径前缀边界防止目录穿越。
+    - 上下文尾读锁定在 Antigravity `brain` 目录与 `transcript.jsonl` 白名单内（拦截符号链接/重解析点、混合 UNC、NT 前缀与 ADS），状态未变化时零写盘。
 
 ---
 

@@ -14,9 +14,12 @@
   - 内置 Windows 系统关键进程硬豁免（`csrss`、`lsass`、`smss`、`wininit`、`services`、`dwm`、`explorer`、`svchost`），在根收集、BFS 扩散、`OpenProcess(0x0500)` 前与 `QueryFullProcessImageNameW` 后全链路严格拦截。
   - 仅申请 `PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA`（`0x0500`）调用 `EmptyWorkingSet`，物理上不具备终止进程权限。
 - **全平台优雅降级与 4 重协同**：
-  - 非 Windows 平台（macOS / Linux）自动优雅跳过内存修剪并返回清晰提示，**过期缓存磁盘清理、旧对话每日五重保护安全归档（仅 `UpdateConversation`，无任何删除接口）与长对话 0-Token `/compact` 提醒全平台正常可用**。
-- **安装器与前端构建体系接入**：
-  - 新增 `packages/antigravity-housekeeper-ui/` 与 `templates/antigravity-housekeeper-config.example.json`；`install-windows.ps1`（`[switch]$SkipHousekeeper`）与 `install-macos-linux.sh`（`--skip-housekeeper`）自动保留本机已有 `config.json`，并纳入 `agy plugin validate --strict` 校验。
+  - 非 Windows 平台（macOS / Linux）自动优雅跳过内存修剪并返回清晰提示，**过期缓存磁盘清理、旧对话每日五重保护安全归档（仅 `UpdateConversation`，无任何删除接口）与长对话 80% 真实上下文单次 `/compact` 提醒全平台正常可用**。
+- **80% 真实上下文单次 `/compact` 提醒（零刷屏、零冗余写盘）**：
+  - 升级 `PreInvocation` Hook 为真实模型上下文占比检测（`compactNudgePercent: 80`，面板支持 `50%–95%` 调节）：通过 `resolveModelContextWindow` 适配 `512k` / `200k` / `1m` 上下文窗口，分块尾读 `transcript.jsonl`（`256 KB + 768 KB`）。
+  - 尾读路径强制锁定 Antigravity `brain` 目录与 `transcript.jsonl` 白名单，拦截符号链接/重解析点、混合 UNC、NT 前缀与 ADS，并采用无原型链映射防御 `__proto__` 键注入与状态未变零写盘锁存（`/compact` 后自动复位，调高阈值可再提醒一次）。
+- **安装器、前端构建与跨平台单测接入**：
+  - 新增 `packages/antigravity-housekeeper-ui/`、`templates/antigravity-housekeeper-config.example.json` 与 `tests/antigravity-housekeeper/housekeeper.test.mjs`（16 项全自动校验）；`install-windows.ps1`（`[switch]$SkipHousekeeper`）与 `install-macos-linux.sh`（`--skip-housekeeper`）自动保留本机已有 `config.json`，并纳入 `agy plugin validate --strict` 校验。
 
 ## v2.0.0
 

@@ -32,6 +32,7 @@ export const DEFAULT_CONFIG = {
   autoArchiveEnabled: true,
   archiveInactiveDays: 14,
   compactNudgeEnabled: true,
+  compactNudgePercent: 80,
   compactNudgeSteps: 80,
   compactNudgeMB: 3,
   autoDiskCleanEnabled: true,
@@ -92,9 +93,13 @@ export function writeJsonAtomic(filePath, value) {
   }
 }
 
-export function readJsonSafe(filePath, fallback) {
+export function readJsonSafe(filePath, fallback, maxBytes = 2 * 1024 * 1024) {
   try {
-    if (!fs.existsSync(filePath)) return fallback;
+    const st = fs.lstatSync(filePath);
+    if (!st || st.isSymbolicLink() || !st.isFile() || st.size > maxBytes) {
+      return fallback;
+    }
+    if (st.size === 0) return fallback;
     const raw = fs.readFileSync(filePath, 'utf8');
     if (!raw.trim()) return fallback;
     return JSON.parse(raw);
@@ -103,8 +108,19 @@ export function readJsonSafe(filePath, fallback) {
   }
 }
 
+const NUMERIC_STR_RE = /^-?\d+(?:\.\d+)?$/;
+
 export function clampInt(val, fallback, min, max) {
-  const n = Number(val);
+  let n;
+  if (typeof val === 'number') {
+    n = val;
+  } else if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!NUMERIC_STR_RE.test(trimmed)) return fallback;
+    n = Number(trimmed);
+  } else {
+    return fallback;
+  }
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, Math.round(n)));
 }
@@ -162,6 +178,7 @@ export function normalizeConfig(raw, base = DEFAULT_CONFIG) {
     autoArchiveEnabled: typeof src.autoArchiveEnabled === 'boolean' ? src.autoArchiveEnabled : prev.autoArchiveEnabled !== false,
     archiveInactiveDays: clampInt(src.archiveInactiveDays, prev.archiveInactiveDays ?? DEFAULT_CONFIG.archiveInactiveDays, 1, 365),
     compactNudgeEnabled: typeof src.compactNudgeEnabled === 'boolean' ? src.compactNudgeEnabled : prev.compactNudgeEnabled !== false,
+    compactNudgePercent: clampInt(src.compactNudgePercent, prev.compactNudgePercent ?? DEFAULT_CONFIG.compactNudgePercent, 50, 95),
     compactNudgeSteps: clampInt(src.compactNudgeSteps, prev.compactNudgeSteps ?? DEFAULT_CONFIG.compactNudgeSteps, 20, 500),
     compactNudgeMB: clampInt(src.compactNudgeMB, prev.compactNudgeMB ?? DEFAULT_CONFIG.compactNudgeMB, 1, 50),
     autoDiskCleanEnabled: typeof src.autoDiskCleanEnabled === 'boolean' ? src.autoDiskCleanEnabled : prev.autoDiskCleanEnabled !== false,
@@ -693,5 +710,259 @@ export function runNodeDiskClean({
     reparseSkipped,
     brainTotalMB: round2(getSafeDirectoryBytes(brainRoot, true) / 1048576),
     cacheTotalMB: round2(getSafeDirectoryBytes(cacheRoot, false) / 1048576),
+  };
+}
+
+const CONTEXT_TAIL_INITIAL_BYTES = 262_144;
+const CONTEXT_TAIL_EXTRA_BYTES = 786_432; // 256 KB + 768 KB = 1 MB
+const MAX_TOKEN_FIELD = 100_000_000;
+const MODEL_1M_RE = /(?:^|[-_\s])1m(?:$|[-_\s])/i;
+const MODEL_200K_RE = /(?:^|[-_\s])200k(?:$|[-_\s])/i;
+const MIXED_UNC_RE = /^[/\\]{2}/;
+const NT_QQ_PREFIX_RE = /^[\\/]?\?\?[\\/]/i;
+const NT_DEVICE_PREFIX_RE = /^[\\/]Device[\\/]/i;
+const DRIVE_RELATIVE_RE = /^[a-zA-Z]:(?![\\/])/;
+
+function getDefaultTranscriptAllowedRoots() {
+  const geminiRoot = path.join(os.homedir(), '.gemini');
+  return [
+    path.join(geminiRoot, 'antigravity', 'brain'),
+    path.join(geminiRoot, 'antigravity-cli', 'brain'),
+    path.join(geminiRoot, 'antigravity-ide', 'brain'),
+  ];
+}
+
+/**
+ * Resolve model context window size in tokens.
+ */
+export function resolveModelContextWindow(modelName) {
+  const name = String(modelName || '').trim();
+  if (!name) return 512_000;
+  if (MODEL_1M_RE.test(name)) return 1_000_000;
+  if (MODEL_200K_RE.test(name)) return 200_000;
+  return 512_000;
+}
+
+function readFdSlice(fd, offset, length) {
+  if (length <= 0) return Buffer.alloc(0);
+  const buf = Buffer.allocUnsafe(length);
+  let totalRead = 0;
+  while (totalRead < length) {
+    const bytesRead = fs.readSync(fd, buf, totalRead, length - totalRead, offset + totalRead);
+    if (bytesRead <= 0) break;
+    totalRead += bytesRead;
+  }
+  return buf.subarray(0, totalRead);
+}
+
+function parseTokenField(val) {
+  if (val === undefined) return 0;
+  if (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > MAX_TOKEN_FIELD) {
+    return null;
+  }
+  return val;
+}
+
+function parseLatestPlannerUsageFromTail(tailText, fallbackModelName) {
+  const lines = String(tailText || '').split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim();
+    if (!line || !line.startsWith('{') || !line.includes('"PLANNER_RESPONSE"')) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!record || typeof record !== 'object' || record.type !== 'PLANNER_RESPONSE') continue;
+
+    const inTok = parseTokenField(Object.hasOwn(record, 'input_tokens') ? record.input_tokens : undefined);
+    const cacheTok = parseTokenField(Object.hasOwn(record, 'cache_read_tokens') ? record.cache_read_tokens : undefined);
+    if (inTok === null || cacheTok === null) continue;
+
+    const total = inTok + cacheTok;
+    if (total <= 0) continue;
+
+    const usedTokens = Math.round(total);
+    const model = String(record.model || fallbackModelName || '').trim();
+    const maxTokens = resolveModelContextWindow(model);
+    const percent = Math.min(100, Math.round((usedTokens / maxTokens) * 100));
+    return { usedTokens, maxTokens, percent, model };
+  }
+  return null;
+}
+
+function isUnsafeTranscriptString(rawPath) {
+  if (typeof rawPath !== 'string') return true;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes('\0')) return true;
+  if (MIXED_UNC_RE.test(trimmed)) return true;
+  if (NT_QQ_PREFIX_RE.test(trimmed) || NT_DEVICE_PREFIX_RE.test(trimmed)) return true;
+  if (DRIVE_RELATIVE_RE.test(trimmed)) return true;
+  if (process.platform === 'win32') {
+    if (/^[^a-zA-Z]:/.test(trimmed)) return true;
+    if (trimmed.indexOf(':', 2) !== -1) return true;
+  } else if (trimmed.includes(':')) {
+    // Reject ADS-like suffix or colon in transcript path
+    if (path.basename(trimmed).includes(':')) return true;
+  }
+  return false;
+}
+
+/**
+ * Safely read the tail of transcript.jsonl and return latest context usage.
+ */
+export function readLatestContextUsage(transcriptPath, fallbackModelName = '', options = {}) {
+  if (isUnsafeTranscriptString(transcriptPath)) return null;
+  const trimmed = transcriptPath.trim();
+  const resolved = path.resolve(trimmed);
+
+  if (path.basename(resolved).toLowerCase() !== 'transcript.jsonl') return null;
+
+  const allowedRoots = Array.isArray(options?.allowedRoots)
+    ? options.allowedRoots
+    : getDefaultTranscriptAllowedRoots();
+
+  let matchedRoot = null;
+  for (const candidateRoot of allowedRoots) {
+    if (typeof candidateRoot !== 'string' || !candidateRoot.trim()) continue;
+    const rootResolved = path.resolve(candidateRoot.trim());
+    if (isSubPath(resolved, rootResolved)) {
+      matchedRoot = rootResolved;
+      break;
+    }
+  }
+  if (!matchedRoot) return null;
+
+  const rootStat = safeStat(matchedRoot);
+  if (!rootStat || rootStat.isSymbolicLink() || !rootStat.isDirectory()) return null;
+
+  const relParts = path.relative(matchedRoot, resolved).split(path.sep).filter(Boolean);
+  if (relParts.length === 0) return null;
+
+  let curr = matchedRoot;
+  let fileLstat = null;
+  for (let i = 0; i < relParts.length; i += 1) {
+    curr = path.join(curr, relParts[i]);
+    const st = safeStat(curr);
+    if (!st || st.isSymbolicLink()) return null;
+    if (i < relParts.length - 1) {
+      if (!st.isDirectory()) return null;
+    } else {
+      if (!st.isFile() || st.size <= 0) return null;
+      fileLstat = st;
+    }
+  }
+  if (!fileLstat) return null;
+
+  let realRoot;
+  let realFile;
+  try {
+    realRoot = fs.realpathSync.native(matchedRoot);
+    realFile = fs.realpathSync.native(resolved);
+  } catch {
+    return null;
+  }
+  if (!isSubPath(realFile, realRoot)) return null;
+
+  const openFlags = process.platform === 'win32'
+    ? fs.constants.O_RDONLY
+    : (fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+
+  let fd;
+  try {
+    fd = fs.openSync(resolved, openFlags);
+    const fstat = fs.fstatSync(fd);
+    if (!fstat || !fstat.isFile() || fstat.size <= 0) return null;
+    if (fstat.dev !== fileLstat.dev || fstat.ino !== fileLstat.ino) return null;
+
+    const firstSize = Math.min(fstat.size, CONTEXT_TAIL_INITIAL_BYTES);
+    const firstOffset = fstat.size - firstSize;
+    const buf1 = readFdSlice(fd, firstOffset, firstSize);
+    const firstPass = parseLatestPlannerUsageFromTail(buf1.toString('utf8'), fallbackModelName);
+    if (firstPass) return firstPass;
+
+    if (firstOffset > 0) {
+      const secondOffset = Math.max(0, firstOffset - CONTEXT_TAIL_EXTRA_BYTES);
+      const secondSize = firstOffset - secondOffset;
+      const buf2 = readFdSlice(fd, secondOffset, secondSize);
+      const firstNlIdx = buf1.indexOf(0x0a);
+      const bridgeTail = firstNlIdx === -1 ? buf1 : buf1.subarray(0, firstNlIdx + 1);
+      const combined = Buffer.concat([buf2, bridgeTail]).toString('utf8');
+      return parseLatestPlannerUsageFromTail(combined, fallbackModelName);
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore close error
+      }
+    }
+  }
+}
+
+/**
+ * Evaluate whether to emit a single-shot /compact nudge and compute next state.
+ */
+export function evaluateCompactNudge({ cfg, usage, prevState, now = Date.now() }) {
+  const safePrev = prevState && typeof prevState === 'object' ? prevState : null;
+  if (!cfg?.compactNudgeEnabled || !usage || !Number.isFinite(Number(usage.percent))) {
+    return { shouldNudge: false, nextState: null };
+  }
+
+  const percent = Math.min(100, Math.max(0, Math.round(Number(usage.percent))));
+  const usedTokens = Math.max(0, Math.round(Number(usage.usedTokens || 0)));
+  const threshold = clampInt(cfg.compactNudgePercent, 80, 50, 95);
+  const resetThreshold = Math.max(20, threshold - 15);
+
+  if (percent < threshold) {
+    if (safePrev?.reminded === true && percent <= resetThreshold) {
+      return {
+        shouldNudge: false,
+        nextState: {
+          reminded: false,
+          lastPercent: percent,
+          lastTokens: usedTokens,
+          updatedAt: now,
+        },
+      };
+    }
+    return { shouldNudge: false, nextState: null };
+  }
+
+  if (safePrev?.reminded === true) {
+    const prevRemindedThreshold = Number(safePrev.remindedThreshold || 0);
+    if (threshold > (Number.isFinite(prevRemindedThreshold) ? prevRemindedThreshold : 0)) {
+      return {
+        shouldNudge: true,
+        nextState: {
+          reminded: true,
+          remindedThreshold: threshold,
+          remindedPercent: percent,
+          lastPercent: percent,
+          lastTokens: usedTokens,
+          remindedAt: now,
+          updatedAt: now,
+        },
+      };
+    }
+    return { shouldNudge: false, nextState: null };
+  }
+
+  return {
+    shouldNudge: true,
+    nextState: {
+      reminded: true,
+      remindedThreshold: threshold,
+      remindedPercent: percent,
+      lastPercent: percent,
+      lastTokens: usedTokens,
+      remindedAt: now,
+      updatedAt: now,
+    },
   };
 }

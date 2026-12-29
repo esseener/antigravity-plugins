@@ -20,7 +20,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo [安装] 正在同步最新插件到本机（已有 config.json 与 API Key 会自动保留）...
+echo [安装] 正在同步最新三件套插件到本机（已有 config.json / wallpaper.json 与 API Key 会自动保留）...
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-windows.ps1" %*
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (

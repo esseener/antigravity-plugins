@@ -285,7 +285,7 @@ function Install-PluginSafely {
 
 Write-Host ""
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "  Antigravity 插件安装器 (Windows)" -ForegroundColor Cyan
+Write-Host "  Antigravity 三件套插件安装器 (Windows)" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host "目标用户目录: $resolvedHome"
 Write-Host "插件安装目录: $pluginsRoot"
@@ -325,12 +325,17 @@ if (-not $SkipRouter -and -not $SkipConfigTemplate) {
     $dataDir = Join-Path $resolvedHome ".gemini\antigravity\plugin_data\orzic-router"
     $configPath = Join-Path $dataDir "config.json"
 
-    if (Test-Path -LiteralPath $configPath) {
+    $existingRouterCfg = Get-Item -LiteralPath $configPath -Force -ErrorAction SilentlyContinue
+    if ($null -ne $existingRouterCfg) {
+        if ($existingRouterCfg.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "目标配置路径为符号链接/重解析点，出于安全策略拒绝覆盖：$configPath"
+        }
         Write-Host "[保留] 检测到已有配置文件，已完整保留未覆盖：$configPath" -ForegroundColor Yellow
     } else {
         if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) {
             throw "安装包缺少配置模板：$templatePath"
         }
+        Assert-SafeTargetUnderRoot -TargetPath $dataDir -RootPath $resolvedHome
         if (-not (Test-Path -LiteralPath $dataDir -PathType Container)) {
             New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
         }
@@ -346,12 +351,17 @@ if (-not $SkipHousekeeper -and -not $SkipConfigTemplate) {
     $hkDataDir = Join-Path $resolvedHome ".gemini\antigravity\plugin_data\antigravity-housekeeper"
     $hkConfigPath = Join-Path $hkDataDir "config.json"
 
-    if (Test-Path -LiteralPath $hkConfigPath) {
+    $existingHkCfg = Get-Item -LiteralPath $hkConfigPath -Force -ErrorAction SilentlyContinue
+    if ($null -ne $existingHkCfg) {
+        if ($existingHkCfg.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "目标配置路径为符号链接/重解析点，出于安全策略拒绝覆盖：$hkConfigPath"
+        }
         Write-Host "[保留] 检测到已有自动保洁配置，已完整保留未覆盖：$hkConfigPath" -ForegroundColor Yellow
     } else {
         if (-not (Test-Path -LiteralPath $hkTemplatePath -PathType Leaf)) {
             throw "安装包缺少自动保洁配置模板：$hkTemplatePath"
         }
+        Assert-SafeTargetUnderRoot -TargetPath $hkDataDir -RootPath $resolvedHome
         if (-not (Test-Path -LiteralPath $hkDataDir -PathType Container)) {
             New-Item -ItemType Directory -Path $hkDataDir -Force | Out-Null
         }

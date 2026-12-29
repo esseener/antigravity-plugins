@@ -75,6 +75,7 @@ function loadConfig() {
   if (
     !('idleThresholdPercent' in existing) ||
     !('compactNudgeEnabled' in existing) ||
+    !('compactNudgePercent' in existing) ||
     !('backgroundThresholdPercent' in existing) ||
     !('protectedProcesses' in existing) ||
     !('protectedKeywords' in existing) ||
@@ -646,6 +647,7 @@ const TOOLS = [
         autoArchiveEnabled: { type: 'boolean' },
         archiveInactiveDays: { type: 'number' },
         compactNudgeEnabled: { type: 'boolean' },
+        compactNudgePercent: { type: 'number', minimum: 50, maximum: 95, multipleOf: 1 },
         compactNudgeSteps: { type: 'number' },
         compactNudgeMB: { type: 'number' },
         autoDiskCleanEnabled: { type: 'boolean' },
@@ -716,6 +718,7 @@ async function handleToolCall(name, args = {}) {
       if (typeof input?.autoArchiveEnabled === 'boolean') patch.autoArchiveEnabled = input.autoArchiveEnabled;
       if (input?.archiveInactiveDays !== undefined) patch.archiveInactiveDays = input.archiveInactiveDays;
       if (typeof input?.compactNudgeEnabled === 'boolean') patch.compactNudgeEnabled = input.compactNudgeEnabled;
+      if (typeof input?.compactNudgePercent === 'number' && Number.isFinite(input.compactNudgePercent)) patch.compactNudgePercent = input.compactNudgePercent;
       if (input?.compactNudgeSteps !== undefined) patch.compactNudgeSteps = input.compactNudgeSteps;
       if (input?.compactNudgeMB !== undefined) patch.compactNudgeMB = input.compactNudgeMB;
       if (typeof input?.autoDiskCleanEnabled === 'boolean') patch.autoDiskCleanEnabled = input.autoDiskCleanEnabled;

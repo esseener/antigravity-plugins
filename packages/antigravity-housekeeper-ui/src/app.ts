@@ -16,7 +16,7 @@ type DraftConfig = {
   autoArchiveEnabled: boolean;
   archiveInactiveDays: number;
   compactNudgeEnabled: boolean;
-  compactNudgeSteps: number;
+  compactNudgePercent: number;
   autoDiskCleanEnabled: boolean;
   retentionDays: number;
   diskCleanIntervalDays: number;
@@ -154,7 +154,7 @@ function syncData(payload: any, preserveDirty = true): void {
     autoArchiveEnabled: Boolean(cfg.autoArchiveEnabled ?? true),
     archiveInactiveDays: Number(cfg.archiveInactiveDays ?? 14),
     compactNudgeEnabled: Boolean(cfg.compactNudgeEnabled ?? true),
-    compactNudgeSteps: Number(cfg.compactNudgeSteps ?? 80),
+    compactNudgePercent: Number(cfg.compactNudgePercent ?? 80),
     autoDiskCleanEnabled: Boolean(cfg.autoDiskCleanEnabled ?? true),
     retentionDays: Number(cfg.retentionDays ?? 14),
     diskCleanIntervalDays: Number(cfg.diskCleanIntervalDays ?? 7),
@@ -401,7 +401,7 @@ function render(): void {
           <label class="switch-item">
             <input type="checkbox" id="chk-compact-nudge" ${state.draft.compactNudgeEnabled ? 'checked' : ''} />
             <span class="switch-track"><span class="switch-thumb"></span></span>
-            <span>长对话0-token提醒</span>
+            <span>上下文满阈值提醒</span>
           </label>
           <label class="switch-item">
             <input type="checkbox" id="chk-auto-disk" ${state.draft.autoDiskCleanEnabled ? 'checked' : ''} />
@@ -447,9 +447,9 @@ function render(): void {
             <small>周期巡检 1 – 90 天</small>
           </label>
           <label class="field">
-            <span>提醒步数 (/compact)</span>
-            <input type="number" id="inp-nudge-steps" min="20" max="500" step="10" value="${esc(state.draft.compactNudgeSteps)}" />
-            <small>0-Token 提醒 20 – 500 步</small>
+            <span>上下文提醒阈值 (%)</span>
+            <input type="number" id="inp-nudge-pct" min="50" max="95" step="5" value="${esc(state.draft.compactNudgePercent)}" />
+            <small>达 50% – 95% 时单次提醒 /compact（不刷屏）</small>
           </label>
 
           <label class="field span-2">
@@ -520,13 +520,15 @@ function bindEvents(): void {
     if (!el) return;
     el.addEventListener('input', () => {
       if (!state.draft) return;
-      const val = Number(el.value);
+      const raw = String(el.value).trim();
+      if (!raw) return;
+      const val = Number(raw);
       if (Number.isFinite(val)) {
         (state.draft[key] as number) = val;
+        state.dirty = true;
+        updateSaveBtnText();
+        onEdit?.();
       }
-      state.dirty = true;
-      updateSaveBtnText();
-      onEdit?.();
     });
   };
 
@@ -555,7 +557,7 @@ function bindEvents(): void {
   bindNumber('inp-archive-days', 'archiveInactiveDays');
   bindNumber('inp-retention', 'retentionDays');
   bindNumber('inp-disk-interval', 'diskCleanIntervalDays');
-  bindNumber('inp-nudge-steps', 'compactNudgeSteps');
+  bindNumber('inp-nudge-pct', 'compactNudgePercent');
 
   bindText('inp-protected-procs', 'protectedProcessesText');
   bindText('inp-protected-keywords', 'protectedKeywordsText');
@@ -605,7 +607,10 @@ async function saveSettings(): Promise<void> {
       autoArchiveEnabled: state.draft.autoArchiveEnabled,
       archiveInactiveDays: state.draft.archiveInactiveDays,
       compactNudgeEnabled: state.draft.compactNudgeEnabled,
-      compactNudgeSteps: state.draft.compactNudgeSteps,
+      compactNudgePercent: Math.min(
+        95,
+        Math.max(50, Math.round(Number.isFinite(state.draft.compactNudgePercent) ? state.draft.compactNudgePercent : 80)),
+      ),
       autoDiskCleanEnabled: state.draft.autoDiskCleanEnabled,
       retentionDays: state.draft.retentionDays,
       diskCleanIntervalDays: state.draft.diskCleanIntervalDays,

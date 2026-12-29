@@ -10,6 +10,7 @@
   "autoArchiveEnabled": true,
   "archiveInactiveDays": 14,
   "compactNudgeEnabled": true,
+  "compactNudgePercent": 80,
   "compactNudgeSteps": 80,
   "compactNudgeMB": 3,
   "autoDiskCleanEnabled": true,

@@ -82,7 +82,7 @@ First verify that I have restarted Antigravity and that `orzic-router` and `anti
 1. Open the Orzic Router settings panel (or guide me to open it from the side panel).
 2. I want to keep my flagship Antigravity model for supervisor decisions, core implementation, and final gates, while routing `scout` and `sonic` to an external provider (such as DeepSeek, OpenRouter, or local Ollama) for 0 Antigravity quota usage. Guide me in the proper order: first open the "External Providers" (外部服务商) tab, enter my own API key in the panel UI (never ask me to paste a plaintext key into chat), click "Test & Fetch Models" (测试连通并拉取模型) and "Save" (保存配置), and only then switch `scout` / `sonic` to that external provider and "Save" (保存配置).
 3. If I have casual chat or note-taking directories that shouldn't trigger supervisor orchestration, help me add them to `excludedProjects` and Save.
-4. Next, open the "Antigravity Housekeeper" (自动保洁) panel (or call `housekeeper_status`): help me tune `thresholdMB` (floor 1024 MB) to fit this machine's RAM, and verify that `protectedProcesses` and `protectedKeywords` cover any messaging apps or local automation bots I want strictly isolated.
+4. Next, open the "Antigravity Housekeeper" (自动保洁) panel (or call `housekeeper_status`): help me tune `thresholdMB` (floor 1024 MB) to fit this machine's RAM, confirm the context reminder threshold (`compactNudgePercent`, default `80%`), and verify that `protectedProcesses` and `protectedKeywords` cover any messaging apps or local automation bots I want strictly isolated.
 ```
 
 *Supply-Chain Security Tip: For stricter verification, ask your AI to check out a specific release tag (e.g., `v2.1.0`) or inspect the installer scripts before executing them.*
@@ -162,7 +162,11 @@ stateDiagram-v2
 | **Background Anti-Burn** | Drops to `50%` of threshold (min `512 MB`) when unfocused for configured minutes | Single light trim of cold working-set pages without killing any process | Windows |
 | **Idle Dual-Pass Squeeze** | Drops to `30%` of threshold (min `512 MB`) after idle minutes | **Dual-pass squeeze**: waits `800ms` after pass 1, then re-trims only stubborn `> 200 MB` processes | Windows |
 | **Stop-Hook Release** | Uses `max(1024, thresholdMB × 85%)` | Skips routine chat silently; releases peak RAM in a fast detached worker; `< 120 MB` reclaimed triggers `>= 45m` backoff | Windows |
-| **Cross-Platform Caretaker** | 5-guard old conversation auto-archive + 0-token `/compact` nudge + expired scratch/cache disk clean | Uses `UpdateConversation` only (zero deletion APIs) and skips symlinks/reparse points | **Windows / macOS / Linux** |
+| **Cross-Platform Caretaker** | 5-guard old conversation auto-archive + 80% context single-shot `/compact` nudge + expired scratch/cache disk clean | Uses `UpdateConversation` only (zero deletion APIs) and skips symlinks/reparse points | **Windows / macOS / Linux** |
+
+- **Tri-State Smart Sensing (Windows-Only)**: Automatically shifts between Active Escort, Background Anti-Burn, and Idle Dual-Pass Squeeze on Windows; gracefully skips memory trimming on macOS / Linux while keeping all other 3 features active.
+- **Physically Cannot Kill Processes + Hard Allowlist Isolation**: Requests only `OpenProcess(0x0500)` + `EmptyWorkingSet` to compress cold pages with zero termination rights; hard-isolates Windows critical processes and custom `protectedProcesses` (`WeChat`, `DingTalk`, `Feishu`, etc.) across the entire pipeline.
+- **80% Real Context Single-Shot Nudge (Zero Spam)**: Reads only the tail of the active session's `transcript.jsonl` to compute real context occupancy; emits a single `/compact` nudge at `80%` (configurable `50%–95%`), stays silent with zero disk writes as usage climbs, and resets automatically after `/compact`.
 
 ---
 
@@ -276,6 +280,7 @@ agy plugin validate --strict plugins/antigravity-housekeeper
     - Memory trimming requests only `OpenProcess(0x0500)` (`PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA`) to invoke `EmptyWorkingSet`, which **physically cannot terminate processes**. Windows critical system processes (`csrss`, `lsass`, `smss`, `wininit`, `services`, `dwm`, `explorer`, `svchost`) are always hard-exempted, alongside user-defined `protectedProcesses` and literal case-insensitive `protectedKeywords` (**no regex matching** to prevent ReDoS/injection) verified across root collection, BFS expansion, pre-`OpenProcess`, and post-`QueryFullProcessImageNameW`.
     - Auto-archiving only calls `UpdateConversation` after all 5 safety guards pass (not current conversation, `RUN_STATE_IDLE`, unpinned, unstarred, inactive beyond cutoff); **zero `DeleteConversation` APIs exist** in the codebase. Loopback calls enforce port `1..65535`, `redirect: 'error'`, and strip CSRF/LS environment variables when archiving is inactive.
     - Disk cleanup skips symlinks and Windows reparse points (`ReparsePoint`) and enforces strict subpath containment.
+    - Context tail-reading is locked to Antigravity `brain` directories and the `transcript.jsonl` allowlist (blocking symlinks/reparse points, mixed UNC paths, NT prefixes, and ADS), performing zero disk writes when latch state is unchanged.
 
 ---
 
