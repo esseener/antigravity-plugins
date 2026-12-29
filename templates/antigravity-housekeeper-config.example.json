@@ -1,0 +1,33 @@
+{
+  "autoTrimEnabled": true,
+  "thresholdMB": 2560,
+  "trimIntervalMinutes": 30,
+  "idleDeepTrimEnabled": true,
+  "idleMinutes": 5,
+  "idleThresholdPercent": 30,
+  "backgroundThresholdPercent": 50,
+  "stopAutoTrimEnabled": true,
+  "autoArchiveEnabled": true,
+  "archiveInactiveDays": 14,
+  "compactNudgeEnabled": true,
+  "compactNudgeSteps": 80,
+  "compactNudgeMB": 3,
+  "autoDiskCleanEnabled": true,
+  "retentionDays": 14,
+  "diskCleanIntervalDays": 7,
+  "protectedProcesses": [
+    "WeChat",
+    "Weixin",
+    "WeChatAppEx",
+    "DingTalk",
+    "Feishu",
+    "Lark"
+  ],
+  "protectedKeywords": [],
+  "lastDiskCleanAt": null,
+  "lastTrimAt": null,
+  "lastArchiveAt": null,
+  "totalReclaimedMB": 0,
+  "totalFreedDiskMB": 0,
+  "totalArchivedCount": 0
+}

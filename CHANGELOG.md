@@ -1,5 +1,23 @@
 # 更新日志
 
+## v2.1.0
+
+### Antigravity 自动保洁 (`plugins/antigravity-housekeeper`)
+- **全新加入套装（第 3 款开源插件）**：挂着即全自动运行，提供三态智能内存治理、任务收尾泄压、旧对话安全归档、长对话 0-Token `/compact` 提醒与过期缓存磁盘保洁五大能力，零 `node_modules` 运行时依赖。
+- **三态智能感知 + 系统内存压力自适应（Windows 专属）**：
+  - **活跃工作态**：常规阈值（硬保底 `1024–32768 MB`）+ 前台窗口护航（保护 `< 800 MB` 前台窗口）；系统物理内存占用 `>= 82%` 时自动临时减负 25%（不低于 `1024 MB`）。
+  - **后台防空烧态**：离开 Antigravity 切去使用其他软件连续达设定分钟数（默认 `5` 分钟），自动降档至 `50%`（最低 `512 MB`）单轮轻修剪。
+  - **离开空闲态**：键鼠无操作满设定分钟数自动降档至 `30%`（最低 `512 MB`），执行**两段式压榨**（800ms 后对仍 `> 200 MB` 的进程精准补扫）。
+  - **防空转自退避**：单次自动修剪释放 `< 120 MB` 时，自动将冷却拉长至至少 `45` 分钟。
+- **通用自定义业务进程安全隔离**：
+  - 彻底移除私有硬编码进程名，升级为可配置的 `protectedProcesses`（进程名白名单，开源默认 `["WeChat", "Weixin", "WeChatAppEx", "DingTalk", "Feishu", "Lark"]`）与 `protectedKeywords`（路径/命令行关键词，严格采用忽略大小写纯字面量匹配，禁止正则以防 ReDoS 与注入）。
+  - 内置 Windows 系统关键进程硬豁免（`csrss`、`lsass`、`smss`、`wininit`、`services`、`dwm`、`explorer`、`svchost`），在根收集、BFS 扩散、`OpenProcess(0x0500)` 前与 `QueryFullProcessImageNameW` 后全链路严格拦截。
+  - 仅申请 `PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA`（`0x0500`）调用 `EmptyWorkingSet`，物理上不具备终止进程权限。
+- **全平台优雅降级与 4 重协同**：
+  - 非 Windows 平台（macOS / Linux）自动优雅跳过内存修剪并返回清晰提示，**过期缓存磁盘清理、旧对话每日五重保护安全归档（仅 `UpdateConversation`，无任何删除接口）与长对话 0-Token `/compact` 提醒全平台正常可用**。
+- **安装器与前端构建体系接入**：
+  - 新增 `packages/antigravity-housekeeper-ui/` 与 `templates/antigravity-housekeeper-config.example.json`；`install-windows.ps1`（`[switch]$SkipHousekeeper`）与 `install-macos-linux.sh`（`--skip-housekeeper`）自动保留本机已有 `config.json`，并纳入 `agy plugin validate --strict` 校验。
+
 ## v2.0.0
 
 ### Orzic Router (`plugins/orzic-router`)

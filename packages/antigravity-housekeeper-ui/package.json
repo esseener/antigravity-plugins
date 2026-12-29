@@ -1,0 +1,14 @@
+{
+  "name": "antigravity-housekeeper-ui",
+  "version": "2.1.0",
+  "description": "UI build package for Antigravity Housekeeper MCP App panel.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "esbuild": "^0.28.2"
+  }
+}

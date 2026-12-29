@@ -4,6 +4,7 @@ set -euo pipefail
 TARGET_HOME="${HOME:-}"
 SKIP_ROUTER=0
 SKIP_WALLPAPER=0
+SKIP_HOUSEKEEPER=0
 SKIP_CONFIG_TEMPLATE=0
 
 usage() {
@@ -14,7 +15,8 @@ usage() {
   --target-home <dir>     指定目标用户主目录 (默认: $HOME)
   --skip-router           跳过安装 orzic-router
   --skip-wallpaper        跳过安装 agy-iqpi-wallpaper
-  --skip-config-template  跳过初始化 orzic-router 配置模板
+  --skip-housekeeper      跳过安装 antigravity-housekeeper
+  --skip-config-template  跳过初始化默认配置模板
   -h, --help              显示此帮助信息
 EOF
 }
@@ -43,6 +45,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-wallpaper)
       SKIP_WALLPAPER=1
+      shift
+      ;;
+    --skip-housekeeper)
+      SKIP_HOUSEKEEPER=1
       shift
       ;;
     --skip-config-template)
@@ -141,6 +147,17 @@ else
   echo "[跳过] 已跳过 agy-iqpi-wallpaper 安装 (--skip-wallpaper)"
 fi
 
+if [[ "$SKIP_HOUSEKEEPER" -eq 0 ]]; then
+  install_plugin_safely "antigravity-housekeeper"
+  HK_DEST="${PLUGINS_ROOT}/antigravity-housekeeper"
+  echo "[成功] 已安装插件 antigravity-housekeeper -> $HK_DEST"
+  INSTALLED_NAMES+=("antigravity-housekeeper")
+  INSTALLED_PATHS+=("$HK_DEST")
+  INSTALLED_COUNT=$((INSTALLED_COUNT + 1))
+else
+  echo "[跳过] 已跳过 antigravity-housekeeper 安装 (--skip-housekeeper)"
+fi
+
 if [[ "$SKIP_ROUTER" -eq 0 && "$SKIP_CONFIG_TEMPLATE" -eq 0 ]]; then
   TEMPLATE_PATH="${SCRIPT_DIR}/templates/orzic-router-config.example.json"
   DATA_DIR="${TARGET_HOME%/}/.gemini/antigravity/plugin_data/orzic-router"
@@ -160,7 +177,29 @@ if [[ "$SKIP_ROUTER" -eq 0 && "$SKIP_CONFIG_TEMPLATE" -eq 0 ]]; then
     echo "[成功] 已写入脱敏初始配置模板（API Key 为空）-> $CONFIG_PATH"
   fi
 elif [[ "$SKIP_ROUTER" -eq 0 && "$SKIP_CONFIG_TEMPLATE" -eq 1 ]]; then
-  echo "[跳过] 已跳过配置模板复制 (--skip-config-template)"
+  echo "[跳过] 已跳过 orzic-router 配置模板复制 (--skip-config-template)"
+fi
+
+if [[ "$SKIP_HOUSEKEEPER" -eq 0 && "$SKIP_CONFIG_TEMPLATE" -eq 0 ]]; then
+  HK_TEMPLATE_PATH="${SCRIPT_DIR}/templates/antigravity-housekeeper-config.example.json"
+  HK_DATA_DIR="${TARGET_HOME%/}/.gemini/antigravity/plugin_data/antigravity-housekeeper"
+  HK_CONFIG_PATH="${HK_DATA_DIR}/config.json"
+
+  if [[ -e "$HK_CONFIG_PATH" || -L "$HK_CONFIG_PATH" ]]; then
+    echo "[保留] 检测到已有自动保洁配置，已完整保留未覆盖：$HK_CONFIG_PATH"
+  else
+    if [[ ! -f "$HK_TEMPLATE_PATH" ]]; then
+      echo "[错误] 安装包缺少自动保洁配置模板：$HK_TEMPLATE_PATH" >&2
+      exit 1
+    fi
+    mkdir -p -- "$HK_DATA_DIR"
+    chmod 700 -- "$HK_DATA_DIR"
+    cp -- "$HK_TEMPLATE_PATH" "$HK_CONFIG_PATH"
+    chmod 600 -- "$HK_CONFIG_PATH"
+    echo "[成功] 已写入自动保洁脱敏初始配置模板 -> $HK_CONFIG_PATH"
+  fi
+elif [[ "$SKIP_HOUSEKEEPER" -eq 0 && "$SKIP_CONFIG_TEMPLATE" -eq 1 ]]; then
+  echo "[跳过] 已跳过 antigravity-housekeeper 配置模板复制 (--skip-config-template)"
 fi
 
 echo ""
@@ -192,8 +231,10 @@ echo "=================================================="
 echo "  安装完成！接下来请完成以下 2 步收尾："
 echo "=================================================="
 echo "  1. 打开或重启 Antigravity，进入「插件 (Plugins)」确认"
-echo "     orzic-router 与 agy-iqpi-wallpaper 处于已启用状态。"
+echo "     orzic-router、agy-iqpi-wallpaper 与 antigravity-housekeeper 均已启用。"
 echo "  2. 打开右侧 Orzic Router -> 外部服务商，填写你自己的"
 echo "     API Key 并点击保存；"
-echo "     打开右侧「壁纸」面板选择或上传本机壁纸即可使用。"
+echo "     打开右侧「壁纸」面板选择或上传本机壁纸；"
+echo "     注：antigravity-housekeeper 的内存工作集修剪为 Windows 专属，"
+echo "     其余 3 项（过期缓存磁盘清理、旧对话安全归档、长对话 /compact 提醒）全平台可用。"
 echo ""

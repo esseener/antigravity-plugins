@@ -1,0 +1,17 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "antigravity-housekeeper",
+  "displayName": "Antigravity 自动保洁",
+  "version": "2.1.0",
+  "description": "挂着即自动运行：三态智能感知（活跃护航/后台防空烧/空闲两段深压）+ 系统内存压力自适应 + 任务收尾泄压 + 旧对话安全归档，支持自定义受保护进程与关键词硬隔离。",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "esseener"
+  },
+  "license": "MIT",
+  "suggestedPrompts": [
+    "打开 Antigravity 自动保洁面板",
+    "查看当前 Antigravity 内存占用和最近自动清理记录",
+    "把自动内存瘦身阈值调整到 3000 MB"
+  ]
+}
